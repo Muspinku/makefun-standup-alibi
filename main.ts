@@ -34,6 +34,12 @@ if (!ENTRY.trim() || ENTRY !== ENTRY.trim() || ENTRY.includes('\n')) {
 if (/[\u0000-\u001F\u007F]/.test(ENTRY)) {
   throw new Error('entry contains control characters');
 }
+// Printable-ASCII-only guard: every character must be in 0x20-0x7E,
+// so bytes always equal characters and no multi-byte character can
+// ever inflate the size past what the character count promises.
+if (/[^\x20-\x7E]/.test(ENTRY)) {
+  throw new Error('entry must be printable ASCII only (0x20-0x7E)');
+}
 if ((ENTRY.match(/\./g) ?? []).length !== 1 || !ENTRY.endsWith('.')) {
   throw new Error('entry must be exactly one sentence');
 }
@@ -43,11 +49,14 @@ mkdirSync(outDir, { recursive: true });
 const target = join(outDir, 'entry.txt');
 writeFileSync(target, ENTRY, 'utf8');
 
-// Verify the write round-trips byte for byte: what the grader reads
-// must be exactly the entry above, with nothing appended or lost.
-if (readFileSync(target, 'utf8') !== ENTRY) {
+// Verify the write round-trips byte for byte: read the file back as
+// raw bytes (no encoding) and compare the Buffer's length and bytes
+// against the entry, so a trailing newline or BOM can never slip
+// through undetected behind a UTF-8 string comparison.
+const roundTrip = readFileSync(target);
+if (roundTrip.length !== byteLength || !roundTrip.equals(Buffer.from(ENTRY, 'utf8'))) {
   throw new Error('entry.txt does not match ENTRY after writing');
 }
 console.log(
-  `wrote entry.txt: ${ENTRY.length} chars, sha256 ${createHash('sha256').update(ENTRY, 'utf8').digest('hex')}`,
+  `wrote entry.txt: ${ENTRY.length} chars, ${byteLength} bytes, sha256 ${createHash('sha256').update(ENTRY, 'utf8').digest('hex')}`,
 );
